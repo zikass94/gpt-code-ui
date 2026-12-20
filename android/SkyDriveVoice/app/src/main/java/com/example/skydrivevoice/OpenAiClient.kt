@@ -1,7 +1,10 @@
 package com.example.skydrivevoice
 
+import android.graphics.Bitmap
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,15 +17,25 @@ class OpenAiClient(private val apiKey: String) {
 
     data class Plan(val actions: List<JSONObject>, val reply: String)
 
-    fun plan(utterance: String, screen: String): Plan {
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-            .put(
-                JSONObject().put("role", "user").put(
-                    "content",
-                    "Écran actuel:\n$screen\n\nCommande vocale: $utterance"
+    /** [imageBase64] is an optional JPEG of the screen, base64 encoded (see [encodeJpeg]). */
+    fun plan(utterance: String, screen: String, imageBase64: String?): Plan {
+        val userContent = JSONArray().put(
+            JSONObject().put("type", "text").put(
+                "text",
+                "Éléments cliquables:\n$screen\n\nCommande vocale: $utterance"
+            )
+        )
+        if (imageBase64 != null) {
+            userContent.put(
+                JSONObject().put("type", "image_url").put(
+                    "image_url",
+                    JSONObject().put("url", "data:image/jpeg;base64,$imageBase64")
                 )
             )
+        }
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+            .put(JSONObject().put("role", "user").put("content", userContent))
 
         val body = JSONObject()
             .put("model", MODEL)
@@ -60,12 +73,28 @@ class OpenAiClient(private val apiKey: String) {
     companion object {
         private const val ENDPOINT = "https://api.openai.com/v1/chat/completions"
         private const val MODEL = "gpt-4.1-mini"
+        private const val MAX_IMAGE_WIDTH = 1024
+
+        /** Downscales the screenshot and returns it as base64 JPEG. */
+        fun encodeJpeg(source: Bitmap): String {
+            val scaled = if (source.width > MAX_IMAGE_WIDTH) {
+                val h = source.height * MAX_IMAGE_WIDTH / source.width
+                Bitmap.createScaledBitmap(source, MAX_IMAGE_WIDTH, h, true)
+            } else {
+                source
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }
 
         private val SYSTEM_PROMPT = """
             You control an Android phone by voice. You receive the user's spoken command
-            (it may be in French, English or another language) and a list of visible
-            elements. Each element is written as "[id] champ|élément: label" for things
-            that can be tapped or typed into, or "texte: label" for plain text.
+            (it may be in French, English or another language), a screenshot of the
+            current screen, and a list of clickable elements. Each element is written as
+            "[id] champ|élément: label" for things that can be tapped or typed into, or
+            "texte: label" for plain text. Use the screenshot to understand what is on
+            screen; use the ids from the list to tap.
 
             Reply with JSON only, in this shape:
             {"actions": [ ... ], "reply": "short confirmation in the user's language"}

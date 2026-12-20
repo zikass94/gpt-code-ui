@@ -2,9 +2,11 @@ package com.example.skydrivevoice
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -67,6 +69,20 @@ class ScreenControlService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             collect(node.getChild(i), sb)
         }
+    }
+
+    /** Captures the whole screen as a bitmap (null on failure). Callback runs on the main thread. */
+    fun captureScreen(done: (Bitmap?) -> Unit) {
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val bitmap = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                    ?.copy(Bitmap.Config.ARGB_8888, false)
+                result.hardwareBuffer.close()
+                done(bitmap)
+            }
+
+            override fun onFailure(errorCode: Int) = done(null)
+        })
     }
 
     /** Taps the element with the given id from the last describeScreen(). */

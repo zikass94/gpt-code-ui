@@ -106,14 +106,17 @@ class VoiceController(
         onStatus("Commande: $utterance")
         val screen = svc.describeScreen()
 
-        network.execute {
-            try {
-                val plan = OpenAiClient(apiKey).plan(utterance, screen)
-                main.post { execute(plan.actions, 0, plan.reply) }
-            } catch (e: Exception) {
-                main.post {
-                    onStatus("Erreur: ${e.message}")
-                    listenSoon()
+        svc.captureScreen { bitmap ->
+            network.execute {
+                try {
+                    val image = bitmap?.let { OpenAiClient.encodeJpeg(it) }
+                    val plan = OpenAiClient(apiKey).plan(utterance, screen, image)
+                    main.post { execute(plan.actions, 0, plan.reply) }
+                } catch (e: Exception) {
+                    main.post {
+                        onStatus("Erreur: ${e.message}")
+                        listenSoon()
+                    }
                 }
             }
         }
